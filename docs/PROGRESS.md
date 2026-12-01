@@ -1,6 +1,6 @@
 # Basketball-51 投籃進球二元分類：目前進度與研究路線總覽
 
-> 最後更新：2026-11-26（對稱 `4×2` 主線＋3 組 1-seed 探索實驗：`AdamW(wd=1e-2)`、`224×224`、`Gated Temporal Attention`；全部七組皆通過 Codex 獨立唯讀複查並修訂表述）
+> 最後更新：2026-12-01（已完成 Stage B `4×2` 主線＋3 組 1-seed 探索，以及教授指導之 **Section 3.1 原尺寸畫質前處理三方單因子對照** 與 **Section 3.2 `YOLOv8n + ByteTrack` 固定 32 支 train A/B 可行性稽核**；全數通過 Codex 獨立唯讀複查）
 > 對應活躍分支：`research/video-action-baseline`（舊 `origin/codex/*` 實驗分支已全數打上 `archive/codex/*` tag 封存，GitHub 僅維持 `main` 與單一活躍研究分支）
 
 ## 1. 任務定義與評估原則
@@ -50,21 +50,39 @@
 
 ---
 
-## 4. 目前決策與下一步計畫
+## 4. 上游前處理實證（2026-11-28 ～ 2026-12-01，依教授兩頁方法節錄）
 
-1. **優先 1**：`Gated Temporal Attention` 為三組探索中唯一小幅改善主指標 Val CE（`0.3515`）之有限候選（含類別取捨），可補跑 `seed20261025` 確認跨種子穩定性；或在平均池化主線（`120×160 Spatial+Temp50 + Adam wd=0`）進行純單因子 `CosineAnnealingLR` 對照（鎖定 `T_max`、`eta_min`、步進單位與 scheduler 續訓驗收）。
-2. **優先 2（與教授討論後評估針對 `ft`／`ft0` 之待驗證假說）**：三組探索實驗（`AdamW`、`224×224`、`TAttn`）均未改善 `ft0`（`33–39%`），目前證據不支持直接採用 `TAttn` 或據此跳至 RL 選幀／`SpinalNet`；建議會中討論 8 類／家族內均衡監督、籃框 ROI 聚焦與整體後續優先序。
-3. **優先 3**：若會後決議推進高解析度路線，再補跑 `224×224 seed20261025` 檢驗跨種子穩定性。
-4. **已關閉路線（不再投入）**：純 `MixNet-I3D` 50 幀二元分類；固定降 LR `5e-5`；重現論文未公開 8 類高分設定。
+為檢驗「未先做原尺寸前處理是否低估 ACA」與「YOLOv8 追蹤可行性」，在嚴格不動既有受保護檔案（256/256 PASS）與不接觸 `test` 的前提下，拆成兩階段獨立驗證（詳見 `docs/research/20261201_section_3_1_and_3_2_preprocessing_audit_report.md`）：
+
+1. **Section 3.1（原尺寸 `320×240` 畫質前處理，ACA 八類無增強、`labelrev1`、`seed20261024`，Validation `N=1,547`）**：
+   - **原片直縮（歷史對照，Ep 7/12）**：Val CE `1.062138` ｜ 8 類 Acc **`61.99%`** ｜ Macro-F1 **`0.487019`**（`ft0: 20/90`、`mp0: 24/123`）
+   - **`Median(3×3) + LAB L CLAHE(3×3, 0.8)`（Ep 5/10）**：Val CE `1.054843` ｜ 8 類 Acc `60.83%` ｜ Macro-F1 `0.452824`（`ft0: 21/90`、`mp0: 7/123`）
+   - **`CLAHE only`（移除 Median，Ep 5/10）**：Val CE **`1.038149`** ｜ 8 類 Acc `61.34%` ｜ Macro-F1 `0.446817`（`ft0: 10/90`、`mp0: 9/123`）
+   - **結論**：兩種原尺寸前處理均降低了最低 Val CE（`CLAHE only` 為本輪 CE 最低），但未同步改善 8 類 Accuracy 與 Macro-F1 且部分弱勢類別退步；**暫保留「原片直縮」作為共同基準，不擴大跑第二 seed**（不否定所有前處理方法）。
+2. **Section 3.2（`YOLOv8n + 人物候選專用 ByteTrack` 有上限可行性稽核，固定 32 支 `train` / `4,909` 原生幀、`0` validation／test）**：
+   - 採用經官方 `v8.4.0` GitHub Release SHA-256 核實之本機 `yolov8n.pt`，實測 `1` 次合成暖機 ＋ `4,909` 次真實推論（預扣原子帳本 `4,909/4,909/0`）。
+   - **Stage A/B 實測**：人物候選覆蓋率 `100.0%`（每片中位全域人物 ID `70.5`，切鏡重置 `46` 次）；但球（`cls=32`）偵測框出現率於 `conf ≥ 0.10` 僅 **`3.28%`**（`161/4,909`）、於鎖定門檻 `conf ≥ 0.25` 僅 **`1.24%`**（`61/4,909`，集中於 `10/32` 支、其中 `41/61` 在第 19 支），**未達 15% 探索門檻**。
+   - **Stage C/D 狀態**：維持 **`PENDING_HUMAN_REVIEW`**（已產出 32 張 6 幀審查圖與空白審查表；尚未完成人工審查、未鎖定 ROI 規則）。
+   - **結論**：**本預訓練候選（`YOLOv8n + ByteTrack`）暫不接入 ACA**；已另備 64 張固定 `train` Label Studio 診斷標註試點包（`ball` / `rim` / `target_shooter`）以建立可比較之漏偵／誤偵依據。
 
 ---
 
-## 5. 主要目錄導覽
+## 5. 目前決策與下一步計畫
+
+1. **短中期前處理與診斷（不需等待開會即可推進）**：完成 64 張 `train`-only Label Studio 標註試點（`ball`、`rim`、`target_shooter` 及可見性狀態），量化預訓練偵測器之真實漏偵／誤偵率與出手者／球／籃框空間保留度。
+2. **向教授對齊的核心問題**：確認 3.2 後續需求為「人物追蹤」、「出手者定位」或「球／籃框結果區定位」；若維持全圖二元進球主線，先前雙 seed `Swin3D-T Spatial + Temporal50`（`85.46%` / CE `0.3493`）與 1-seed `Gated Temporal Attention`（CE `0.3515`）仍是既有候選。
+3. **已關閉／暫緩路線**：純 `MixNet-I3D` 50 幀二元分類；固定降 LR `5e-5`；3.1 `Median+CLAHE`／`CLAHE only`（暫不採為共同基底）；預訓練 `YOLOv8n + ByteTrack` 直接接入 ACA（暫緩）。
+
+---
+
+## 6. 主要目錄導覽
 
 - `development/adjudicated_input_v1/`、`development/aca_eight_class_data_v1/`：資料裁決清單、50 幀載入與基礎檢查。
 - `development/aca_binary_v1/`、`development/aca_temporal_v1/`、`development/aca_temporal_pair_v1/`：ACA 二元基準與時間增強（`seed20261024` / `seed20261025`）。
 - `development/mixnet_binary50_v1/`、`development/mixnet_binary50_formal_v1/`：MixNet-I3D 50 幀二元封裝與正式訓練腳本（已結案）。
 - `development/aca_spatial_v1/`、`development/aca_spatial_pair_v1/`：ACA 空間增強（`clip_flip_color_light_v2`）與雙 seed 正式訓練／readiness 腳本。
 - `development/swin3d_t_binary50_v1/`、`development/swin3d_t_binary50_formal_v1/`、`development/swin3d_t_binary50_pair_v1/`、`development/swin3d_t_binary50_spatial_v1/`、`development/swin3d_t_binary50_spatial_pair_v1/`、`development/swin3d_t_binary50_spatial_adamw_v1/`、`development/swin3d_t_binary50_spatial_224_v1/`、`development/swin3d_t_binary50_spatial_tattn_v1/`：含動態位置索引修正的 Swin3D-T 隔離套件、雙 seed 主線、雙 seed 空間增強與三組探索性單因子入口（`AdamW`、`224×224`、`Gated Temporal Attention`）。
+- `development/aca_preproc_v1/`、`development/aca_preproc_clahe_only_v1/`：Section 3.1 原尺寸（`320×240`）畫質前處理隔離套件（`Median+CLAHE` 與 `CLAHE only` 單因子對照）。
+- `development/section_3_2_probe_v1/`：Section 3.2 固定 32 支 `train` 有上限 `YOLOv8n + 人物候選專用 ByteTrack` 可行性稽核隔離套件。
 - `docs/research/`：各階段工程規格、研究筆記與歷史審計紀錄。
 - `outputs/` 與 `development/*/artifacts/`：訓練產物、checkpoint 與預訓練權重（皆由 `.gitignore` 排除，不上傳 GitHub）。
