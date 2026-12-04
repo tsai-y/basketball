@@ -1,6 +1,6 @@
 # Basketball-51 投籃進球二元分類：目前進度與研究路線總覽
 
-> 最後更新：2026-12-03（已完成 **八類主線第一階段 2×2 雙種子成對確認**：`Swin3D-T` 八類單頭原片基準 vs 教授版 Section 3.1 `Median3 + LAB L CLAHE` 跨 `seed20261024/20261025` 全線驗證通過，正式晉升為八類新基底；另包含 Stage B `4×2` 完整表與 Section 3.1/3.2 稽核）
+> 最後更新：2026-12-04（已完成八類冠軍基底上之 **Exp 9 條件雙頭**、**Exp 3A Label Smoothing (`ε=0.05`)** 與 **Exp 3B 雙臂 (`Adam+Cosine` / `AdamW no_decay+Cosine`)** 全數單因子對照，皆未達晉級門檻，維持 `Swin3D-T` 八類單頭＋3.1＋固定 `Adam(1e-4)` 為共同冠軍基底；準備推進 **Exp 4：Stage 4 零初始化殘差 `LSTA + TSCI`**）
 > 對應活躍分支：`research/video-action-baseline`（舊 `origin/codex/*` 實驗分支已全數打上 `archive/codex/*` tag 封存，GitHub 僅維持 `main` 與單一活躍研究分支）
 
 ## 1. 任務定義與評估原則
@@ -91,17 +91,20 @@
 - **晉級與瓶頸診斷（已通過 Codex 唯讀複查）**：Section 3.1 在兩個種子與 16 個 seed×場次觀察中的 13 個穩定降低八類 CE 與提升 Macro-F1（`v113` CE 兩次均略退），且 Make 機率總和 ROC-AUC 兩 seed 均升（`s24 +0.00388`、`s25 +0.00603`；衍生二元 argmax Acc 與 ECE 在 `s25` 略有取捨）。依八類 validation 準則（獨立 `test` 仍未知），**正式晉升為八類共同基底**；跨種子 `mp0/mp1` 拆解顯示命中判定已達 `83.5%–93.5%`，主要殘餘瓶頸為 `mp` 投籃區域辨識（3.1 基底之 4 類類型 CE 為 `0.4863` / `0.5030`），且在固定 `lr=1e-4` 下觀察到後期 Val CE 反彈。
 
 - **Exp 9（條件分解雙頭 $p(t\mid x)p(m\mid t,x)$，`seed20261024`，等容量 `27,856,622` 參數）**：在晉級基底上測得 `Ep 5/10` Val CE `0.879550`（`+0.0765`，其中 4 類類型 CE `0.4863 → 0.5608` 佔 97% 退步）、8 類 Acc `68.97%`、Macro-F1 `0.5333`、`mp` 區域命中 `10/214`，未達預先登錄晉級門檻（不進 `s25`）；**維持單頭八類＋3.1 為共同基底**。
+- **Exp 3A & Exp 3B（Loss／優化器排程單因子對照，`seed20261024`，詳見 [20261204_swin3d_t_eight_class_exp3a_exp3b_optimizer_report.md](research/20261204_swin3d_t_eight_class_exp3a_exp3b_optimizer_report.md)）**：
+  - **Exp 3A (`Adam + Label Smoothing ε=0.05`)**：`Ep 6/11` 未平滑 Val CE `0.844041`（`+0.0410`，4 類 CE `0.5312`）、8 類 Acc `70.07%`、Macro-F1 `0.5930`、Make AUC `0.9431`、ECE **`0.0362`** → `advance_to_seed20261025 = False`。
+  - **Exp 3B-1 (`Adam + 純 Cosine LR`, `wd=0`)**：`Ep 5/10` Val CE `0.874716`（`+0.0717`，4 類 CE `0.5569`）、8 類 Acc `70.72%`、Macro-F1 `0.5701`、Make AUC `0.9457`、Brier **`0.0950`**、ECE `0.0489`（逐場 CE 3/8）→ `advance_to_seed20261025 = False`。
+  - **Exp 3B-2 (`AdamW wd=1e-2 no_decay + Cosine LR`)**：`Ep 3/8` Val CE `0.884963`（`+0.0819`，4 類 CE `0.5430`）、8 類 Acc `68.00%`、Macro-F1 `0.5656`、Make AUC `0.9319`、Brier `0.1038`、ECE `0.0445`（逐場 CE 1/8）→ `advance_to_seed20261025 = False`。
+  - **機制發現**：在 35 場訓練賽微調 27.86M 參數模型時，Cosine 提早降 LR 使訓練 CE 急墜（`0.55 → 0.24`）並加劇跨場次過擬合；固定 `LR = 1e-4` 反而扮演有效隱式正則化。
 
 ---
 
 ## 6. 目前決策與下一步計畫
 
-1. **新八類共同基底已鎖定**：`Swin3D-T` 八類單頭 ＋ 教授版 Section 3.1（`Median3 + LAB L CLAHE`、`120×160`、`Temporal50 + Spatial`、`70:15:15` 場次分組、`labelrev1`、零 `test` 接觸）。
-2. **下一階段單因子候選（均以單頭＋3.1 新基底為 1:1 對照，勝出候選再以 `seed20261025` 成對確認）**：
-   - **Exp 3A（進行中）**：純單因子 **Label Smoothing（`ε = 0.05`）**（訓練採 smoothing，validation 與選模嚴格維持無 smoothing 標準八類 CE）。
-   - **Exp 3B**：純單因子 **`Adam` ＋ `Cosine LR Decay`**。
-   - **Exp 4（架構創新）**：`Swin3D-T` Stage 4 零初始化殘差 `LSTA + TSCI`（先驗證步 1 梯度非零）。
-3. **已關閉／取消／延後路線**：取消全資料 8:1:1 隨機重切（Exp 2）與雙 3D 蒸餾／SpinalNet（Exp 6）；延後 Exp 8（未來若做優先全畫面＋Rim-ROI）；純 `MixNet-I3D`、固定降 LR `5e-5`、ACA 3.1 與預訓練 `YOLOv8n + ByteTrack` 直接接入 ACA 均維持關閉／暫緩。
+1. **新八類共同基底已鎖定**：`Swin3D-T` 八類單頭 ＋ 教授版 Section 3.1（`Median3 + LAB L CLAHE`、`120×160`、`Temporal50 + Spatial`、`Adam(1e-4, wd=0)`、`70:15:15` 場次分組、`labelrev1`、零 `test` 接觸）。
+2. **下一階段主線候選（以單頭＋3.1 新基底為 1:1 對照，勝出再以 `seed20261025` 成對確認）**：
+   - **Exp 4（架構創新，設計與驗收中）**：`Swin3D-T` Stage 4 零初始化殘差 `LSTA + TSCI`（先驗證零初始化逐位重現基底 logits、首批與次批更新雙分支非零梯度，以及建頭前後 CPU/CUDA RNG 對齊）。
+3. **已結案／關閉／延後路線**：Exp 9（條件雙頭）、Exp 3A（LS=0.05）、Exp 3B（Adam/AdamW + Cosine LR）均已完成單因子陰性實證並結案；取消全資料 8:1:1 隨機重切（Exp 2）與雙 3D 蒸餾／SpinalNet（Exp 6）；延後 Exp 8（未來若做優先全畫面＋Rim-ROI）；純 `MixNet-I3D`、固定降 LR `5e-5`、ACA 3.1 與預訓練 `YOLOv8n + ByteTrack` 直接接入 ACA 均維持關閉／暫緩。
 
 ---
 
